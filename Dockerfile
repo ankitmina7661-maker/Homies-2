@@ -37,9 +37,10 @@ RUN case "$(apk --print-arch)" in \
       aarch64) yt_dlp_asset=yt-dlp_musllinux_aarch64 ;; \
       *) echo "Unsupported architecture" >&2; exit 1 ;; \
     esac && \
-    wget -q -O /usr/local/bin/yt-dlp \
+    mkdir -p /home/app/bin && \
+    wget -q -O /home/app/bin/yt-dlp \
       "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/$yt_dlp_asset" && \
-    chmod +x /usr/local/bin/yt-dlp
+    chmod +x /home/app/bin/yt-dlp
 
 # Python virtualenv for the management bot (Pillow comes from apk).
 COPY management/requirements.txt /tmp/management-requirements.txt
@@ -52,7 +53,7 @@ RUN addgroup -S app && adduser -S -G app -h /home/app app && \
 
 ENV HOME="/home/app" \
     DB_FILE="/home/app/data/homies_data.db" \
-    PATH="/opt/venv/bin:$PATH"
+    PATH="/home/app/bin:/opt/venv/bin:$PATH"
 
 COPY --from=builder --chown=app:app /app/main /usr/local/bin/app
 COPY --from=builder --chown=app:app /app/libtdjson.so.* /home/app/
