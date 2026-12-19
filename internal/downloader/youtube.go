@@ -70,7 +70,7 @@ func (y *youTubeData) getInfo() (*utils.PlatformTracks, error) {
 		return nil, errors.New("the provided URL is invalid or the platform is not supported")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	y.Query = normalizeYouTubeURL(y.Query)
@@ -86,7 +86,7 @@ func (y *youTubeData) getInfo() (*utils.PlatformTracks, error) {
 
 	case videoID != "":
 		for _, query := range []string{videoID, y.Query} {
-			tracks, err := searchYouTube(query, 10)
+			tracks, err := searchYouTube(query, 10, ctx)
 			if err != nil {
 				continue
 			}
@@ -99,7 +99,7 @@ func (y *youTubeData) getInfo() (*utils.PlatformTracks, error) {
 		}
 
 		if title, err := getYouTubeTitleFromOEmbed(videoID); err == nil && title != "" {
-			tracks, err := searchYouTube(title, 10)
+			tracks, err := searchYouTube(title, 10, ctx)
 			if err == nil {
 				for _, track := range tracks {
 					if track.Id == videoID {
