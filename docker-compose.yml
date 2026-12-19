@@ -1,0 +1,8 @@
+services:
+  homies:
+    build: .
+    container_name: homies-bot
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - ./data:/home/app/data     # management bot database
