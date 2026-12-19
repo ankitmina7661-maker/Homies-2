@@ -16,16 +16,48 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Delete old code and extract the zip
+      - name: Replace old code with the zip
+        shell: bash
         run: |
+          set -e
           shopt -s nullglob
           zips=(*.zip)
-          if [ ${#zips[@]} -eq 0 ]; then
-            echo "No zip file found. Nothing to do."
+          if [ "${#zips[@]}" -eq 0 ]; then
+            echo "No zip file found."
             exit 0
           fi
 
-          stage=$(mktemp -d)
+          rm -rf /tmp/stage
+          mkdir -p /tmp/stage
           for z in "${zips[@]}"; do
             echo "Extracting $z"
-            tmp=$(mktemp -d
+            rm -rf /tmp/one
+            mkdir -p /tmp/one
+            unzip -q "$z" -d /tmp/one
+            n=$(ls -A /tmp/one | wc -l)
+            if [ "$n" -eq 1 ] && [ -d /tmp/one/* ]; then
+              cp -a /tmp/one/*/. /tmp/stage/
+            else
+              cp -a /tmp/one/. /tmp/stage/
+            fi
+          done
+
+          if [ -z "$(ls -A /tmp/stage)" ]; then
+            echo "Zip is empty."
+            exit 1
+          fi
+
+          # GitHub does not allow this workflow to change workflow files.
+          rm -rf /tmp/stage/.github/workflows
+
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name '*.zip' -exec rm -rf {} +
+          cp -a /tmp/stage/. .
+          rm -f ./*.zip
+
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Replace code from zip" || echo "Nothing to commit"
+          git push
