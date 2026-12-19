@@ -1,144 +1,71 @@
 
-name: Unzip Repository ZIP
+name: Fix Repository Structure
 
 on:
-  push:
-    paths:
-      - "*.zip"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  unzip:
+  fix:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
-      - name: Extract and Install Project
+      - name: Move Project Files to Root
         run: |
-          python3 <<'PY'
-          import zipfile
-          import shutil
-          import tempfile
-          from pathlib import Path
+          set -e
 
-          root = Path.cwd()
+          SOURCE="homies-music-bot-render"
 
-          # Find uploaded ZIP
-          zips = [
-              p for p in root.rglob("*.zip")
-              if ".git" not in p.parts
-          ]
+          if [ ! -d "$SOURCE" ]; then
+            echo "Project folder not found!"
+            ls -la
+            exit 1
+          fi
 
-          if not zips:
-              raise SystemExit(
-                  "ERROR: Upload your project ZIP to repository root first."
-              )
+          echo "Moving project files..."
 
-          if len(zips) > 1:
-              raise SystemExit("ERROR: Multiple ZIP files found.")
+          rsync -av "$SOURCE/" ./ \
+            --exclude='.git' \
+            --exclude='.github/workflows/unzip.yml'
 
-          archive = zips[0]
-          print("ZIP found:", archive)
+          echo "Checking project files..."
 
-          with tempfile.TemporaryDirectory() as temp:
-              temp = Path(temp)
-              extracted = temp / "files"
-              extracted.mkdir()
+          test -f go.mod
+          test -f main.go
+          test -f Dockerfile
+          test -f render.yaml
 
-              # Validate and extract
-              with zipfile.ZipFile(archive) as zf:
-                  if zf.testzip():
-                      raise SystemExit("ZIP integrity check failed!")
-
-                  for item in zf.infolist():
-                      target = (extracted / item.filename).resolve()
-                      if not target.is_relative_to(extracted.resolve()):
-                          raise SystemExit("Unsafe ZIP path detected!")
-
-                  zf.extractall(extracted)
-
-              entries = list(extracted.iterdir())
-
-              if len(entries) == 1 and entries[0].is_dir():
-                  source = entries[0]
-              else:
-                  source = extracted
-
-              print("Installing files from:", source)
-
-              # Copy everything to repository root
-              for item in source.iterdir():
-                  if item.name == ".git":
-                      continue
-
-                  destination = root / item.name
-
-                  if item.name == ".github" and item.is_dir():
-                      for file in item.rglob("*"):
-                          if not file.is_file():
-                              continue
-
-                          relative = file.relative_to(item)
-
-                          if str(relative) == "workflows/unzip.yml":
-                              continue
-
-                          target = destination / relative
-                          target.parent.mkdir(
-                              parents=True, exist_ok=True
-                          )
-                          shutil.copy2(file, target)
-
-                  elif item.is_dir():
-                      shutil.copytree(
-                          item,
-                          destination,
-                          dirs_exist_ok=True
-                      )
-                  else:
-                      shutil.copy2(item, destination)
-
-              # Remove old nested wrapper folder
-              old_folder = root / "homies-music-bot-render"
-              if old_folder.is_dir() and old_folder != source:
-                  shutil.rmtree(old_folder)
-
-          # Verify actual project files
-          required = ["go.mod", "main.go", "Dockerfile", "render.yaml"]
-
-          for name in required:
-              if not (root / name).is_file():
-                  raise SystemExit(f"Missing required file: {name}")
-
-          print("SUCCESS: Project extracted to repository root!")
-          print("ZIP retained for future manual runs.")
-          PY
-
-      - name: Verify Repository
-        run: |
-          echo "Project structure:"
-          ls -la
-
-          echo "Go module:"
-          head -20 go.mod
-
-          echo "Extraction verification passed!"
+          echo "Removing old nested folder..."
+          rm -rf "$SOURCE"
 
       - name: Commit Changes
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add -A
 
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
+          if ! git diff --cached --quiet; then
+            git commit -m "Move project files to repository root"
+            git push origin main
           else
-            git commit -m "Extract project ZIP to repository root"
-            git push
+            echo "No changes required."
           fi
+
+      - name: Final Verification
+        run: |
+          echo "Repository structure:"
+          ls -la
+
+          test -f go.mod
+          test -f main.go
+
+          echo "SUCCESS!"
