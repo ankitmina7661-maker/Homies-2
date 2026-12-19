@@ -200,6 +200,7 @@ func (y *youTubeData) buildYtdlpParams(videoID string, video bool) ([]string, st
 		"--no-embed-chapters",
 		"--no-embed-subs",
 		"--extractor-args", "youtube:player_js_version=actual",
+		"--js-runtimes", "deno",
 		"-o", outputTemplate,
 	}
 
