@@ -1,0 +1,13 @@
+**
+!go.*
+!*.go
+!internal
+!ntgcalls
+!glibc_compatibility.h
+!management
+!entrypoint.sh
+!run.sh
+management/__pycache__
+management/*.db
+management/bot.env
+management/.env

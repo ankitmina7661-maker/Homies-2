@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: homies-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: standard            # 2 GB RAM (needed for /vplay). "starter" has 512 MB and is enough only for audio-only light use.
+    healthCheckPath: /health
+    autoDeploy: false
+    disk:
+      name: homies-data
+      mountPath: /home/app/data     # management bot database lives here (needs a paid plan)
+      sizeGB: 1
+    envVars:
+      - key: TOKEN
+        sync: false
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: STRING1
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: LOGGER_ID
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: API_URL
+        sync: false
+      - key: API_KEY
+        sync: false
+      - key: ENABLE_VPLAY
+        value: "true"
+      - key: DB_FILE
+        value: /home/app/data/homies_data.db
