@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "*.zip"
+      - "**.zip"
   workflow_dispatch:
 
 permissions:
@@ -18,38 +19,123 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Extract ZIP
+      - name: Find and Extract ZIP
         run: |
-          mkdir -p /tmp/zip-extract
+          python3 <<'PY'
+          import zipfile
+          import shutil
+          import tempfile
+          from pathlib import Path
 
-          unzip -oq homies-music-bot-render.zip -d /tmp/zip-extract
+          root = Path.cwd()
 
-          echo "ZIP extracted successfully"
+          zips = [
+              p for p in root.glob("*.zip")
+              if p.is_file()
+          ]
 
-      - name: Move Files to Root
+          if len(zips) == 0:
+              raise SystemExit(
+                  "ERROR: No ZIP found in repository root. "
+                  "Upload the ZIP again."
+              )
+
+          if len(zips) > 1:
+              raise SystemExit(
+                  "ERROR: Multiple ZIP files found. "
+                  "Keep only one ZIP in repository root."
+              )
+
+          archive = zips[0]
+          print(f"Found ZIP: {archive.name}")
+
+          with tempfile.TemporaryDirectory() as temp:
+              temp = Path(temp)
+              extracted = temp / "extracted"
+              extracted.mkdir()
+
+              with zipfile.ZipFile(archive) as zf:
+                  if zf.testzip() is not None:
+                      raise SystemExit("ERROR: ZIP is corrupted.")
+
+                  for item in zf.infolist():
+                      target = (extracted / item.filename).resolve()
+
+                      if not target.is_relative_to(extracted.resolve()):
+                          raise SystemExit(
+                              "ERROR: Unsafe ZIP path detected."
+                          )
+
+                  zf.extractall(extracted)
+
+              entries = list(extracted.iterdir())
+
+              if len(entries) == 1 and entries[0].is_dir():
+                  source = entries[0]
+              else:
+                  source = extracted
+
+              print(f"Project source: {source}")
+
+              # Remove old repository files.
+              for item in root.iterdir():
+                  if item.name in (".git", ".github"):
+                      continue
+                  if item.is_file() and item.suffix.lower() == ".zip":
+                      continue
+
+                  if item.is_dir():
+                      shutil.rmtree(item)
+                  else:
+                      item.unlink()
+
+              # Copy project files directly to repository root.
+              for item in source.iterdir():
+                  destination = root / item.name
+
+                  if item.is_dir():
+                      shutil.copytree(
+                          item,
+                          destination,
+                          dirs_exist_ok=True
+                      )
+                  else:
+                      shutil.copy2(item, destination)
+
+          # Delete uploaded ZIP.
+          archive.unlink()
+
+          print("SUCCESS: ZIP extracted to repository root.")
+          PY
+
+      - name: Verify Project Files
         run: |
-          SOURCE="/tmp/zip-extract"
+          echo "Repository root:"
+          ls -la
 
-          ITEMS=$(find "$SOURCE" -mindepth 1 -maxdepth 1 | wc -l)
+          test -f go.mod || {
+            echo "ERROR: go.mod not found!"
+            exit 1
+          }
 
-          if [ "$ITEMS" -eq 1 ] && [ -d "$(find "$SOURCE" -mindepth 1 -maxdepth 1 -type d | head -1)" ]; then
-            SOURCE="$(find "$SOURCE" -mindepth 1 -maxdepth 1 -type d | head -1)"
-          fi
+          test -f main.go || {
+            echo "ERROR: main.go not found!"
+            exit 1
+          }
 
-          rsync -a \
-            --exclude='.git' \
-            --exclude='.github' \
-            "$SOURCE"/ ./
+          echo "Project verification successful!"
 
-      - name: Remove ZIP
-        run: |
-          rm -f homies-music-bot-render.zip
-
-      - name: Commit Changes
+      - name: Commit Extracted Files
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add -A
-          git diff --cached --quiet || git commit -m "Extract ZIP contents to root"
-          git push
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Extract project ZIP to repository root"
+            git push
+          fi
