@@ -1,71 +1,64 @@
-
-name: Fix Repository Structure
+name: Replace code with ZIP
 
 on:
+  push:
+    paths:
+      - '*.zip'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  fix:
+  replace:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: main
 
-      - name: Move Project Files to Root
+      - name: Delete old code and extract the zip
         run: |
-          set -e
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "No zip file found. Nothing to do."
+            exit 0
+          fi
 
-          SOURCE="homies-music-bot-render"
+          stage=$(mktemp -d)
+          for z in "${zips[@]}"; do
+            echo "Extracting $z"
+            tmp=$(mktemp -d)
+            unzip -q "$z" -d "$tmp"
+            count=$(find "$tmp" -mindepth 1 -maxdepth 1 | wc -l)
+            first=$(find "$tmp" -mindepth 1 -maxdepth 1 | head -n 1)
+            if [ "$count" -eq 1 ] && [ -d "$first" ]; then
+              src="$first"
+            else
+              src="$tmp"
+            fi
+            cp -a "$src"/. "$stage"/
+            rm -rf "$tmp"
+          done
 
-          if [ ! -d "$SOURCE" ]; then
-            echo "Project folder not found!"
-            ls -la
+          if [ -z "$(ls -A "$stage")" ]; then
+            echo "Zip is empty. Aborting."
             exit 1
           fi
 
-          echo "Moving project files..."
-
-          rsync -av "$SOURCE/" ./ \
-            --exclude='.git' \
-            --exclude='.github/workflows/unzip.yml'
-
-          echo "Checking project files..."
-
-          test -f go.mod
-          test -f main.go
-          test -f Dockerfile
-          test -f render.yaml
-
-          echo "Removing old nested folder..."
-          rm -rf "$SOURCE"
-
-      - name: Commit Changes
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add -A
-
-          if ! git diff --cached --quiet; then
-            git commit -m "Move project files to repository root"
-            git push origin main
-          else
-            echo "No changes required."
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' ! -name '.github' ! -name '*.zip' -exec rm -rf {} +
+          if [ -d .github ]; then
+            find .github -mindepth 1 -maxdepth 1 ! -name 'workflows' -exec rm -rf {} +
           fi
 
-      - name: Final Verification
+          cp -a "$stage"/. .
+          rm -f "${zips[@]}"
+          rm -rf "$stage"
+
+      - name: Commit changes
         run: |
-          echo "Repository structure:"
-          ls -la
-
-          test -f go.mod
-          test -f main.go
-
-          echo "SUCCESS!"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Replace code from zip" || echo "Nothing to commit"
+          git push
