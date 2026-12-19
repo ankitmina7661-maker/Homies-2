@@ -178,7 +178,7 @@ func (y *youTubeData) downloadTrack(info *utils.TrackInfo, video bool) (string, 
 }
 
 // buildYtdlpParams constructs the command-line parameters for yt-dlp to download media.
-func (y *youTubeData) buildYtdlpParams(videoID string, video bool) ([]string, string) {
+func (y *youTubeData) buildYtdlpParams(videoID string, video bool, attempt int) ([]string, string) {
 	outputTemplate := filepath.Join(config.DownloadsDir, "%(id)s.%(ext)s")
 	var cookieFile string
 
@@ -199,7 +199,6 @@ func (y *youTubeData) buildYtdlpParams(videoID string, video bool) ([]string, st
 		"--no-embed-metadata",
 		"--no-embed-chapters",
 		"--no-embed-subs",
-		"--extractor-args", "youtube:player_js_version=actual",
 		"--js-runtimes", "deno",
 		"-o", outputTemplate,
 	}
@@ -211,10 +210,24 @@ func (y *youTubeData) buildYtdlpParams(videoID string, video bool) ([]string, st
 		params = append(params, "-f", "bestaudio[ext=m4a]/bestaudio")
 	}
 
-	cookieFile = y.getCookieFile()
+	// Attempt 0: default clients. Attempt 1: other web-style clients (with cookies).
+	// Attempt 2: android_vr/tv clients without cookies (these often work when the others fail).
+	switch attempt {
+	case 0:
+		params = append(params, "--extractor-args", "youtube:player_js_version=actual")
+	case 1:
+		params = append(params, "--extractor-args", "youtube:player_client=tv,web_safari,mweb")
+	default:
+		params = append(params, "--extractor-args", "youtube:player_client=android_vr,tv")
+	}
+
+	if attempt < 2 {
+		cookieFile = y.getCookieFile()
+	}
 	if cookieFile != "" {
 		params = append(params, "--cookies", cookieFile)
-	} else if config.Proxy != "" {
+	}
+	if config.Proxy != "" {
 		params = append(params, "--proxy", config.Proxy)
 	}
 
@@ -224,13 +237,29 @@ func (y *youTubeData) buildYtdlpParams(videoID string, video bool) ([]string, st
 	return params, cookieFile
 }
 
-// downloadWithYtDlp downloads media from YouTube using the yt-dlp command-line tool.
+// downloadWithYtDlp downloads media from YouTube using yt-dlp, retrying with different
+// YouTube client sets when an attempt fails.
 func (y *youTubeData) downloadWithYtDlp(videoID string, video bool) (string, error) {
 	if videoID == "" {
 		return "", errors.New("videoID is empty")
 	}
 
-	ytdlpParams, cookieFile := y.buildYtdlpParams(videoID, video)
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		path, err := y.runYtDlp(videoID, video, attempt)
+		if err == nil {
+			return path, nil
+		}
+		lastErr = err
+		slog.Warn("yt-dlp attempt failed", "attempt", attempt+1, "video_id", videoID, "error", err)
+	}
+
+	return "", lastErr
+}
+
+// runYtDlp runs a single yt-dlp attempt.
+func (y *youTubeData) runYtDlp(videoID string, video bool, attempt int) (string, error) {
+	ytdlpParams, cookieFile := y.buildYtdlpParams(videoID, video, attempt)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
